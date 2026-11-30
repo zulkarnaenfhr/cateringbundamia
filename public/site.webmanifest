@@ -1,0 +1,9 @@
+{
+  "name": "Catering Bunda Mia",
+  "short_name": "Bunda Mia",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fff8ef",
+  "theme_color": "#3b2116",
+  "icons": [{ "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }]
+}
