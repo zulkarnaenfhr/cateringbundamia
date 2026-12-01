@@ -1,8 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowRight,
+  Briefcase,
+  CakeSlice,
   CalendarDays,
+  Check,
   ChefHat,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Heart,
   Leaf,
@@ -10,21 +15,99 @@ import {
   MapPin,
   Menu as MenuIcon,
   MessageCircle,
+  Navigation,
   Phone,
   Plus,
   Sparkles,
   Star,
   Truck,
+  UtensilsCrossed,
   X,
 } from 'lucide-react'
 import { Instagram } from './Instagram'
-import { business, faqs, gallery, menu, occasions, waLink } from './data'
+import {
+  business,
+  faqs,
+  img,
+  mapsEmbed,
+  mapsLink,
+  occasions,
+  orderMenus,
+  photoByFile,
+  photos,
+  segments,
+  waLink,
+  type Photo,
+  type Segment,
+  type SegmentId,
+} from './data'
 
 const years = new Date().getFullYear() - business.since
+const segIcon: Record<SegmentId, ReactNode> = {
+  kantor: <Briefcase />,
+  prasmanan: <UtensilsCrossed />,
+  dessert: <CakeSlice />,
+}
 
-function useReveal() {
+/* ---------- Lightbox (global) ---------- */
+type LightboxState = { list: Photo[]; index: number } | null
+const LightboxCtx = createContext<(list: Photo[], index: number) => void>(() => {})
+
+function Lightbox({ state, setState }: { state: LightboxState; setState: (s: LightboxState) => void }) {
   useEffect(() => {
-    const els = document.querySelectorAll<HTMLElement>('[data-reveal]')
+    if (!state) return
+    const move = (d: number) => setState({ ...state, index: (state.index + d + state.list.length) % state.list.length })
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setState(null)
+      if (e.key === 'ArrowRight') move(1)
+      if (e.key === 'ArrowLeft') move(-1)
+    }
+    window.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = ''
+    }
+  }, [state, setState])
+
+  if (!state) return null
+  const p = state.list[state.index]
+  const seg = segments.find((s) => s.id === p.segment)!
+  const move = (d: number) => setState({ ...state, index: (state.index + d + state.list.length) % state.list.length })
+  return (
+    <div className="lightbox" role="dialog" aria-modal="true" aria-label={p.title} onClick={() => setState(null)}>
+      <button className="lightbox__close" aria-label="Tutup" onClick={() => setState(null)}>
+        <X />
+      </button>
+      <button className="lightbox__nav lightbox__nav--prev" aria-label="Sebelumnya" onClick={(e) => (e.stopPropagation(), move(-1))}>
+        <ChevronLeft />
+      </button>
+      <figure onClick={(e) => e.stopPropagation()}>
+        <img src={img(p.file)} alt={p.title} />
+        <figcaption>
+          <span className="lightbox__tag">{seg.eyebrow}</span>
+          <strong>{p.title}</strong>
+          <p>{p.caption}</p>
+          <a
+            className="btn btn--primary btn--sm"
+            href={waLink(`Halo Bunda Mia, saya tertarik dengan "${p.title}" (${seg.eyebrow}). Boleh minta info harga?`)}
+            target="_blank"
+            rel="noopener"
+          >
+            <MessageCircle size={16} /> Pesan menu ini
+          </a>
+        </figcaption>
+      </figure>
+      <button className="lightbox__nav lightbox__nav--next" aria-label="Berikutnya" onClick={(e) => (e.stopPropagation(), move(1))}>
+        <ChevronRight />
+      </button>
+    </div>
+  )
+}
+
+function useReveal(dep?: unknown) {
+  useEffect(() => {
+    const els = document.querySelectorAll<HTMLElement>('[data-reveal]:not(.is-visible)')
     if (!('IntersectionObserver' in window)) {
       els.forEach((el) => el.classList.add('is-visible'))
       return
@@ -37,19 +120,19 @@ function useReveal() {
             io.unobserve(e.target)
           }
         }),
-      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' },
+      { threshold: 0.1, rootMargin: '0px 0px -40px 0px' },
     )
     els.forEach((el) => io.observe(el))
     return () => io.disconnect()
-  }, [])
+  }, [dep])
 }
 
 const navLinks = [
-  { href: '#tentang', label: 'Tentang' },
-  { href: '#menu', label: 'Menu' },
+  { href: '#layanan', label: 'Layanan' },
+  { href: '#kantor', label: 'Kantor' },
+  { href: '#prasmanan', label: 'Prasmanan' },
+  { href: '#dessert', label: 'Dessert' },
   { href: '#galeri', label: 'Galeri' },
-  { href: '#pesan', label: 'Pesan' },
-  { href: '#faq', label: 'FAQ' },
   { href: '#kontak', label: 'Kontak' },
 ]
 
@@ -79,8 +162,8 @@ function Navbar() {
               {l.label}
             </a>
           ))}
-          <a className="btn btn--primary btn--sm nav__cta" href={waLink()} target="_blank" rel="noopener">
-            <MessageCircle size={16} /> Chat WhatsApp
+          <a className="btn btn--primary btn--sm nav__cta" href="#pesan" onClick={() => setOpen(false)}>
+            <MessageCircle size={16} /> Pesan
           </a>
         </nav>
         <button
@@ -104,7 +187,7 @@ function Hero() {
       <div className="container hero__grid">
         <div className="hero__copy">
           <p className="eyebrow">
-            <Sparkles size={16} /> Catering rumahan di Sidoarjo · Sejak {business.since}
+            <Sparkles size={16} /> Catering rumahan Sidoarjo · Sejak {business.since}
           </p>
           <h1>
             Makan enak,
@@ -112,15 +195,15 @@ function Hero() {
             <em>makan sehat.</em>
           </h1>
           <p className="hero__lead">
-            Nasi kotak, puding ukir buah, dan puding ulang tahun buatan tangan Bunda Mia — dimasak segar setiap hari
-            untuk arisan, syukuran, acara kantor, hingga hari spesial keluarga Anda.
+            Nasi box & bento untuk kantor, prasmanan dan tumpeng untuk syukuran, hingga puding ukir buah yang jadi
+            bintang di setiap meja. Semua dimasak segar oleh tangan Bunda Mia.
           </p>
           <div className="hero__actions">
             <a className="btn btn--primary btn--lg" href="#pesan">
               Pesan Sekarang <ArrowRight size={18} />
             </a>
-            <a className="btn btn--ghost btn--lg" href="#menu">
-              Lihat Menu
+            <a className="btn btn--ghost btn--lg" href="#layanan">
+              Lihat Layanan
             </a>
           </div>
           <ul className="hero__trust">
@@ -129,39 +212,46 @@ function Hero() {
               <span>tahun melayani</span>
             </li>
             <li>
-              <strong>100%</strong>
-              <span>homemade</span>
+              <strong>{business.posts}</strong>
+              <span>karya di Instagram</span>
             </li>
             <li>
-              <strong>Fresh</strong>
-              <span>dimasak hari itu</span>
+              <strong>100%</strong>
+              <span>homemade &amp; fresh</span>
             </li>
           </ul>
         </div>
         <div className="hero__visual">
           <div className="hero__plate">
             <img
-              src="/images/ig/puding-ulang-tahun-atas.jpg"
-              alt="Puding coklat ulang tahun dengan hiasan ukiran buah segar karya Catering Bunda Mia"
-              width={640}
-              height={640}
+              src={img('dessert-puding-ukir-kiwi')}
+              alt="Puding ukir buah mangga, kiwi dan kelengkeng karya Catering Bunda Mia"
+              width={1000}
+              height={1000}
               fetchPriority="high"
             />
           </div>
-          <div className="hero__card hero__card--top">
-            <img src="/images/ig/puding-buah.jpg" alt="" width={56} height={56} />
+          <a href="#kantor" className="hero__card hero__card--top">
+            <img src={img('kantor-nasi-box-ayam-bakar', true)} alt="" width={56} height={56} />
             <div>
-              <strong>Puding Ukir Buah</strong>
-              <span>Signature Bunda</span>
+              <strong>Nasi Box Kantor</strong>
+              <span>Rapi &amp; tepat waktu</span>
             </div>
-          </div>
+          </a>
+          <a href="#prasmanan" className="hero__card hero__card--mid">
+            <img src={img('tumpeng-kuning-mini', true)} alt="" width={56} height={56} />
+            <div>
+              <strong>Tumpeng &amp; Prasmanan</strong>
+              <span>Untuk syukuran</span>
+            </div>
+          </a>
           <div className="hero__card hero__card--bottom">
-            <div className="stars" aria-label="Dibuat dengan sepenuh hati">
+            <div className="stars" aria-hidden>
               {Array.from({ length: 5 }).map((_, i) => (
                 <Star key={i} size={14} fill="currentColor" />
               ))}
             </div>
-            <span>Dibuat dengan sepenuh hati</span>
+            <span>Buah diukir tangan, satu per satu</span>
           </div>
         </div>
       </div>
@@ -184,6 +274,101 @@ function Marquee() {
   )
 }
 
+function Services() {
+  return (
+    <section id="layanan" className="section services">
+      <div className="container">
+        <div className="section__head" data-reveal>
+          <p className="eyebrow">Layanan Kami</p>
+          <h2>Satu dapur, tiga cara memanjakan tamu Anda</h2>
+          <p>Pilih layanan sesuai acara Anda. Semua menu bisa disesuaikan jumlah, selera, dan anggaran.</p>
+        </div>
+        <div className="services__grid">
+          {segments.map((s, i) => (
+            <a key={s.id} href={`#${s.id}`} className="service" data-reveal style={{ transitionDelay: `${i * 90}ms` }}>
+              <img src={img(s.cover)} alt={photoByFile(s.cover).title} loading="lazy" width={1000} height={1000} />
+              <div className="service__body">
+                <span className="service__icon">{segIcon[s.id]}</span>
+                <h3>{s.eyebrow}</h3>
+                <p>{s.packages.map((p) => p.name).join(' · ')}</p>
+                <span className="service__cta">
+                  Lihat menu <ArrowRight size={16} />
+                </span>
+              </div>
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function SegmentSection({ seg, flip }: { seg: Segment; flip: boolean }) {
+  const open = useContext(LightboxCtx)
+  const list = seg.highlights.map(photoByFile)
+  const count = photos.filter((p) => p.segment === seg.id).length
+  return (
+    <section id={seg.id} className={`section segment segment--${seg.id} ${flip ? 'segment--flip' : ''}`}>
+      <div className="container segment__grid">
+        <div className="segment__copy" data-reveal>
+          <p className="eyebrow">
+            {segIcon[seg.id]} {seg.eyebrow}
+          </p>
+          <h2>{seg.title}</h2>
+          <p className="segment__lead">{seg.lead}</p>
+          <ul className="packages">
+            {seg.packages.map((p) => (
+              <li key={p.name}>
+                <Check size={18} />
+                <div>
+                  <strong>{p.name}</strong>
+                  <span>{p.desc}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="segment__for">Cocok untuk</p>
+          <ul className="chips">
+            {seg.occasions.map((o) => (
+              <li key={o}>{o}</li>
+            ))}
+          </ul>
+          <div className="segment__actions">
+            <a
+              className="btn btn--primary"
+              href={waLink(`Halo Bunda Mia, saya ingin pesan ${seg.eyebrow}. Boleh minta daftar menu & harganya?`)}
+              target="_blank"
+              rel="noopener"
+            >
+              <MessageCircle size={18} /> {seg.cta}
+            </a>
+            <a className="btn btn--link" href="#galeri" data-filter={seg.id}>
+              Lihat {count} foto <ArrowRight size={16} />
+            </a>
+          </div>
+        </div>
+        <div className="mosaic">
+          {list.map((p, i) => (
+            <button
+              key={p.file}
+              className={`mosaic__item mosaic__item--${i}`}
+              onClick={() => open(list, i)}
+              data-reveal
+              style={{ transitionDelay: `${i * 60}ms` }}
+            >
+              <img src={img(p.file, i !== 0)} alt={p.title} loading="lazy" />
+              <span className="mosaic__cap">
+                <strong>{p.title}</strong>
+                <small>{p.caption}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function About() {
   const values = [
     { icon: <Leaf />, title: 'Bahan segar', text: 'Sayur, buah, dan lauk dipilih setiap pagi.' },
@@ -196,10 +381,10 @@ function About() {
       <div className="container about__grid">
         <div className="about__media" data-reveal>
           <img
-            src="/images/ig/puding-display.jpg"
-            alt="Puding ulang tahun di rumah produksi Catering Bunda Mia, Sidoarjo"
-            width={361}
-            height={640}
+            src={img('tumpeng-nasi-bakar')}
+            alt="Tumpeng nasi hias dengan ukiran sayur karya Catering Bunda Mia"
+            width={1000}
+            height={1000}
             loading="lazy"
           />
           <div className="about__badge">
@@ -209,16 +394,15 @@ function About() {
         </div>
         <div className="about__copy" data-reveal>
           <p className="eyebrow">Tentang Kami</p>
-          <h2>Dapur rumahan Bunda Mia, rasa yang sudah dipercaya sejak {business.since}.</h2>
+          <h2>Dari dapur rumahan di Buduran, dipercaya sejak {business.since}.</h2>
           <p>
-            <strong>Catering Bunda Mia</strong> (Bunda Catering &amp; Bake) adalah usaha catering rumahan milik{' '}
-            {business.owner} di Park Royal Regency, Buduran, Sidoarjo. Berangkat dari motto sederhana —{' '}
-            <em>“makan enak, makan sehat”</em> — kami menyajikan masakan dan puding yang dibuat sendiri, bersih, dan
-            tanpa kompromi soal rasa.
+            <strong>Catering Bunda Mia</strong> (Bunda Catering &amp; Bake) adalah usaha catering milik {business.owner}{' '}
+            di Park Royal Regency, Buduran, Sidoarjo. Motto kami sederhana — <em>“makan enak, makan sehat”</em> — dan
+            itulah yang kami pegang di setiap kotak nasi, setiap meja prasmanan, dan setiap ukiran buah.
           </p>
           <p>
-            Dari nasi kotak untuk arisan hingga puding ukir buah untuk ulang tahun si kecil, setiap pesanan kami
-            perlakukan seperti hidangan untuk keluarga sendiri.
+            Lebih dari {business.posts} karya sudah kami bagikan di Instagram: dari ratusan nasi box untuk kantor,
+            tumpeng megah untuk syukuran, hingga puding ulang tahun yang membuat si kecil tersenyum.
           </p>
           <ul className="values">
             {values.map((v) => (
@@ -237,59 +421,31 @@ function About() {
   )
 }
 
-function MenuSection() {
-  return (
-    <section id="menu" className="section menu">
-      <div className="container">
-        <div className="section__head" data-reveal>
-          <p className="eyebrow">Menu Andalan</p>
-          <h2>Hidangan favorit pelanggan Bunda</h2>
-          <p>Semua menu bisa dipesan satuan maupun dalam jumlah banyak. Harga menyesuaikan jumlah &amp; permintaan.</p>
-        </div>
-        <div className="menu__grid">
-          {menu.map((m, i) => (
-            <article key={m.id} className="dish" data-reveal style={{ transitionDelay: `${i * 80}ms` }}>
-              <div className="dish__img">
-                {m.image && <img src={m.image} alt={m.alt} loading="lazy" width={480} height={480} />}
-                <span className="dish__tag">{m.tag}</span>
-              </div>
-              <div className="dish__body">
-                <h3>{m.title}</h3>
-                <p>{m.desc}</p>
-                <ul>
-                  {m.points.map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
-                <a
-                  className="dish__cta"
-                  href={waLink(`Halo Bunda Mia, saya ingin pesan ${m.title}. Boleh minta info harga & ketersediaan?`)}
-                  target="_blank"
-                  rel="noopener"
-                >
-                  Tanya harga <ArrowRight size={16} />
-                </a>
-              </div>
-            </article>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
+type Filter = 'semua' | SegmentId
 function Gallery() {
-  const [active, setActive] = useState<number | null>(null)
+  const open = useContext(LightboxCtx)
+  const [filter, setFilter] = useState<Filter>('semua')
+  const [limit, setLimit] = useState(12)
+  const list = useMemo(() => (filter === 'semua' ? photos : photos.filter((p) => p.segment === filter)), [filter])
+  useReveal(`${filter}-${limit}`)
+
+  // tombol "Lihat N foto" di tiap segmen langsung memfilter galeri
   useEffect(() => {
-    if (active === null) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActive(null)
-      if (e.key === 'ArrowRight') setActive((a) => (a === null ? a : (a + 1) % gallery.length))
-      if (e.key === 'ArrowLeft') setActive((a) => (a === null ? a : (a - 1 + gallery.length) % gallery.length))
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement).closest<HTMLElement>('[data-filter]')
+      if (a) {
+        setFilter(a.dataset.filter as Filter)
+        setLimit(12)
+      }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [active])
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+  }, [])
+
+  const tabs: { id: Filter; label: string }[] = [
+    { id: 'semua', label: 'Semua' },
+    ...segments.map((s) => ({ id: s.id, label: s.nav })),
+  ]
 
   return (
     <section id="galeri" className="section gallery">
@@ -298,50 +454,55 @@ function Gallery() {
           <p className="eyebrow">Galeri</p>
           <h2>Langsung dari dapur Bunda</h2>
           <p>
-            Foto asli pesanan pelanggan dari Instagram{' '}
+            Foto asli pesanan pelanggan, dipilih dari{' '}
             <a href={business.instagram} target="_blank" rel="noopener">
               {business.instagramHandle}
             </a>
-            .
+            . Klik foto untuk melihat ceritanya.
           </p>
         </div>
-        <div className="gallery__grid">
-          {gallery.map((g, i) => (
+        <div className="tabs" role="tablist" aria-label="Filter galeri">
+          {tabs.map((t) => (
             <button
-              key={g.src + i}
-              className={`gallery__item gallery__item--${i}`}
-              onClick={() => setActive(i)}
-              aria-label={`Perbesar foto: ${g.alt}`}
-              data-reveal
+              key={t.id}
+              role="tab"
+              aria-selected={filter === t.id}
+              className={filter === t.id ? 'is-active' : ''}
+              onClick={() => (setFilter(t.id), setLimit(12))}
             >
-              <img src={g.src} alt={g.alt} loading="lazy" />
+              {t.label}
+              <span>{t.id === 'semua' ? photos.length : photos.filter((p) => p.segment === t.id).length}</span>
             </button>
           ))}
         </div>
-        <div className="gallery__more" data-reveal>
+        <div className="gallery__grid">
+          {list.slice(0, limit).map((p, i) => (
+            <button key={p.file} className="gallery__item" onClick={() => open(list, i)} aria-label={`Lihat: ${p.title}`}>
+              <img src={img(p.file, true)} alt={p.title} loading="lazy" width={500} height={500} />
+              <span className="gallery__cap">{p.title}</span>
+            </button>
+          ))}
+        </div>
+        <div className="gallery__more">
+          {limit < list.length && (
+            <button className="btn btn--primary" onClick={() => setLimit((l) => l + 12)}>
+              Tampilkan lebih banyak ({list.length - limit})
+            </button>
+          )}
           <a className="btn btn--ghost" href={business.instagram} target="_blank" rel="noopener">
-            <Instagram size={18} /> Lihat lebih banyak di Instagram
+            <Instagram size={18} /> Ikuti di Instagram
           </a>
         </div>
       </div>
-      {active !== null && (
-        <div className="lightbox" role="dialog" aria-modal="true" aria-label="Foto galeri" onClick={() => setActive(null)}>
-          <button className="lightbox__close" aria-label="Tutup" onClick={() => setActive(null)}>
-            <X />
-          </button>
-          <img src={gallery[active].src} alt={gallery[active].alt} onClick={(e) => e.stopPropagation()} />
-          <p>{gallery[active].alt}</p>
-        </div>
-      )}
     </section>
   )
 }
 
 function Steps() {
   const steps = [
-    { icon: <MessageCircle />, title: 'Hubungi Bunda', text: 'Isi formulir atau chat WhatsApp, ceritakan acara Anda.' },
-    { icon: <CalendarDays />, title: 'Atur jadwal', text: 'Pilih menu, jumlah porsi, dan tanggal pengiriman.' },
-    { icon: <Truck />, title: 'Siap dinikmati', text: 'Pesanan dimasak segar dan diantar tepat waktu.' },
+    { icon: <MessageCircle />, title: 'Ceritakan acaranya', text: 'Isi formulir atau chat WhatsApp: jenis acara, jumlah tamu, dan tanggal.' },
+    { icon: <CalendarDays />, title: 'Pilih menu & jadwal', text: 'Bunda kirimkan pilihan menu dan harga yang sesuai anggaran.' },
+    { icon: <Truck />, title: 'Tinggal menikmati', text: 'Pesanan dimasak segar, dikemas rapi, dan diantar tepat waktu.' },
   ]
   return (
     <section className="section steps">
@@ -368,7 +529,8 @@ function Steps() {
 function OrderForm() {
   const [form, setForm] = useState({
     nama: '',
-    menu: menu[0].title,
+    layanan: 'kantor' as SegmentId,
+    menu: orderMenus.kantor[0],
     jumlah: '',
     tanggal: '',
     alamat: '',
@@ -376,20 +538,26 @@ function OrderForm() {
   })
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm((f) => ({ ...f, [k]: e.target.value }))
+  const setLayanan = (e: { target: { value: string } }) => {
+    const layanan = e.target.value as SegmentId
+    setForm((f) => ({ ...f, layanan, menu: orderMenus[layanan][0] }))
+  }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    const seg = segments.find((s) => s.id === form.layanan)!
     const lines = [
       'Halo Bunda Mia, saya ingin memesan:',
       '',
       `• Nama: ${form.nama}`,
+      `• Layanan: ${seg.eyebrow}`,
       `• Menu: ${form.menu}`,
       `• Jumlah: ${form.jumlah}`,
       `• Tanggal acara: ${form.tanggal}`,
       ...(form.alamat ? [`• Alamat kirim: ${form.alamat}`] : []),
       ...(form.catatan ? [`• Catatan: ${form.catatan}`] : []),
       '',
-      'Mohon info harga & ketersediaannya ya. Terima kasih 🙏',
+      'Mohon info menu, harga & ketersediaannya ya. Terima kasih 🙏',
     ]
     window.open(waLink(lines.join('\n')), '_blank', 'noopener')
   }
@@ -401,8 +569,8 @@ function OrderForm() {
           <p className="eyebrow eyebrow--light">Formulir Pemesanan</p>
           <h2>Ada acara sebentar lagi? Biar Bunda yang siapkan.</h2>
           <p>
-            Isi detail pesanan Anda, lalu tekan tombol kirim — pesan otomatis terbuka di WhatsApp Bunda Mia. Tidak
-            perlu daftar, tidak ada biaya tambahan.
+            Isi detail pesanan Anda, lalu tekan kirim — pesan otomatis terbuka di WhatsApp Bunda Mia. Tanpa daftar,
+            tanpa biaya tambahan.
           </p>
           <ul className="order__perks">
             <li>
@@ -419,39 +587,46 @@ function OrderForm() {
         <form className="order__form" onSubmit={submit} data-reveal>
           <label>
             Nama lengkap
-            <input required value={form.nama} onChange={set('nama')} placeholder="cth. Ibu Rina" autoComplete="name" />
+            <input required value={form.nama} onChange={set('nama')} placeholder="cth. Ibu Rina / PT Maju Jaya" autoComplete="name" />
           </label>
           <div className="order__row">
             <label>
+              Layanan
+              <select value={form.layanan} onChange={setLayanan}>
+                {segments.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.eyebrow}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
               Menu
               <select value={form.menu} onChange={set('menu')}>
-                {menu.map((m) => (
-                  <option key={m.id}>{m.title}</option>
+                {orderMenus[form.layanan].map((m) => (
+                  <option key={m}>{m}</option>
                 ))}
                 <option>Lainnya / Custom</option>
               </select>
             </label>
+          </div>
+          <div className="order__row">
             <label>
               Jumlah
-              <input required value={form.jumlah} onChange={set('jumlah')} placeholder="cth. 50 kotak" />
+              <input required value={form.jumlah} onChange={set('jumlah')} placeholder="cth. 100 box / 2 loyang" />
+            </label>
+            <label>
+              Tanggal acara
+              <input required type="date" value={form.tanggal} onChange={set('tanggal')} />
             </label>
           </div>
           <label>
-            Tanggal acara
-            <input required type="date" value={form.tanggal} onChange={set('tanggal')} />
-          </label>
-          <label>
             Alamat pengiriman
-            <input value={form.alamat} onChange={set('alamat')} placeholder="cth. Buduran, Sidoarjo" />
+            <input value={form.alamat} onChange={set('alamat')} placeholder="cth. Gedung A lt. 3, Sidoarjo" />
           </label>
           <label>
             Catatan
-            <textarea
-              rows={3}
-              value={form.catatan}
-              onChange={set('catatan')}
-              placeholder="cth. tulisan di puding: Happy Birthday Evi"
-            />
+            <textarea rows={3} value={form.catatan} onChange={set('catatan')} placeholder="cth. jam antar 11.30, tanpa pedas, tulisan puding: Happy Birthday Evi" />
           </label>
           <button className="btn btn--primary btn--lg btn--block" type="submit">
             <MessageCircle size={18} /> Kirim via WhatsApp
@@ -494,7 +669,6 @@ function Faq() {
 }
 
 function Contact() {
-  const mapQuery = encodeURIComponent('Park Royal Regency, Buduran, Sidoarjo')
   return (
     <section id="kontak" className="section contact">
       <div className="container contact__grid">
@@ -509,6 +683,9 @@ function Contact() {
               <div>
                 <strong>Alamat</strong>
                 <p>{business.address}</p>
+                <a className="contact__dir" href={mapsLink} target="_blank" rel="noopener">
+                  <Navigation size={14} /> Petunjuk arah di Google Maps
+                </a>
               </div>
             </li>
             <li>
@@ -550,8 +727,8 @@ function Contact() {
         </div>
         <div className="contact__map" data-reveal>
           <iframe
-            title="Peta lokasi Catering Bunda Mia di Park Royal Regency, Buduran, Sidoarjo"
-            src={`https://maps.google.com/maps?q=${mapQuery}&z=15&output=embed`}
+            title="Peta lokasi Catering Bunda Mia di Park Royal Regency Q2-27, Buduran, Sidoarjo"
+            src={mapsEmbed}
             loading="lazy"
             referrerPolicy="no-referrer-when-downgrade"
           />
@@ -579,8 +756,9 @@ function Footer() {
             </a>
           ))}
         </nav>
+        <p className="footer__addr">{business.address}</p>
         <p className="footer__copy">
-          © {new Date().getFullYear()} Catering Bunda Mia · Buduran, Sidoarjo. Dibuat dengan <Heart size={12} fill="currentColor" />
+          © {new Date().getFullYear()} Catering Bunda Mia. Dibuat dengan <Heart size={12} fill="currentColor" />
         </p>
       </div>
     </footer>
@@ -588,9 +766,10 @@ function Footer() {
 }
 
 export default function App() {
+  const [lb, setLb] = useState<LightboxState>(null)
   useReveal()
   return (
-    <>
+    <LightboxCtx.Provider value={(list, index) => setLb({ list, index })}>
       <a href="#main" className="skip">
         Lewati ke konten
       </a>
@@ -598,8 +777,11 @@ export default function App() {
       <main id="main">
         <Hero />
         <Marquee />
+        <Services />
+        {segments.map((s, i) => (
+          <SegmentSection key={s.id} seg={s} flip={i % 2 === 1} />
+        ))}
         <About />
-        <MenuSection />
         <Gallery />
         <Steps />
         <OrderForm />
@@ -611,6 +793,7 @@ export default function App() {
         <MessageCircle size={26} />
         <span>Pesan sekarang</span>
       </a>
-    </>
+      <Lightbox state={lb} setState={setLb} />
+    </LightboxCtx.Provider>
   )
 }

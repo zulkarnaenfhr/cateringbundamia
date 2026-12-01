@@ -18,5 +18,5 @@ npm run preview
 ```
 
 ## Mengubah konten
-Semua data bisnis (kontak, menu, FAQ, galeri) ada di `src/data.ts`. Foto ada di `public/images/ig/`.
+Semua data bisnis (kontak, segmen layanan, caption foto, FAQ) ada di `src/data.ts`. Foto menu ada di `public/images/menu/` (versi besar + `-sm` untuk thumbnail).
 Jika domain berubah, ganti `cateringbundamia.vercel.app` di `index.html`, `public/robots.txt`, dan `public/sitemap.xml`.
